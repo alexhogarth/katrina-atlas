@@ -43,7 +43,7 @@
         @(Busy ? "Saving…" : "Download PNG")
     </button>
     <button type="button" class="btn btn-sm atlas-btn-ghost" @onclick="OnCancel" disabled="@Busy">Done</button>
-    <span class="atlas-export-hint">Zoom and drag up or down to frame the picture; it stays centred on the place you choose. Everything inside the dashed box is saved. Drag the Fill space slider to stretch the map sideways (1× = no stretch); what you see in the box is exactly what you'll get.</span>
+    <span class="atlas-export-hint">Zoom, and drag the map in any direction to choose what goes in the picture ("Centre on" puts that place back in the middle). Everything inside the dashed box is saved. Drag the Fill space slider to stretch the map sideways (1× = no stretch); what you see in the box is exactly what you'll get.</span>
     @if (!string.IsNullOrEmpty(Message))
     {
         <span class="atlas-export-error" role="alert">@Message</span>

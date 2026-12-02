@@ -277,6 +277,61 @@ function iconKey(m) {
 
 const tooltipOffset = m => [m.hx, m.hy - Math.max(m.hit, 8)];
 
+// ---------- Shooting-star tails under a sideways stretch ----------
+// Pins are drawn unstretched, but a tail should still end at the same spot on the map (e.g. from Chicago to
+// London). Stretching the map by s turns the tail's direction d into (s·dx, dy), so the tail is re-aimed along
+// that direction and lengthened to match, keeping its width. Returns the SVG transform for the .km-tail group.
+function tailTransform(rotation, stretch) {
+    if (!(stretch > 1.0001)) return `rotate(${rotation})`;
+    const rad = rotation * Math.PI / 180;
+    const dx = Math.cos(rad) * stretch;
+    const dy = Math.sin(rad);
+    const angle = Math.atan2(dy, dx) * 180 / Math.PI;
+    const k = Math.hypot(dx, dy);
+    return `rotate(${angle.toFixed(3)}) scale(${k.toFixed(4)},1)`;
+}
+
+function stretchTails(root, stretch) {
+    for (const g of root.querySelectorAll('.km-tail')) {
+        g.setAttribute('transform', tailTransform(parseFloat(g.dataset.rot) || 0, stretch));
+    }
+}
+
+// The marker's SVG with its tail re-aimed for `stretch`, and the viewBox grown to fit the longer tail.
+// Returns { svg, w, h, ax, ay } in the same units as the marker data (1 = designed pixel).
+function stretchedMarker(m, stretch) {
+    const same = { svg: m.svg, w: m.w, h: m.h, ax: m.ax, ay: m.ay };
+    const tail = m.svg.match(/<g class="km-tail" transform="[^"]*" data-rot="([^"]*)" data-box="([^"]*)">/);
+    if (!tail || !(stretch > 1.0001)) return same;
+    const rot = parseFloat(tail[1]) || 0;
+    const [x0, y0, x1, y1] = tail[2].split(',').map(Number);
+    const rad = rot * Math.PI / 180;
+    const dx = Math.cos(rad) * stretch;
+    const dy = Math.sin(rad);
+    const k = Math.hypot(dx, dy);
+    const cos = dx / k;
+    const sin = dy / k;
+    let minX = -m.ax;
+    let minY = -m.ay;
+    let maxX = m.w - m.ax;
+    let maxY = m.h - m.ay;
+    for (const [x, y] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) {
+        const sx = x * k;
+        const px = sx * cos - y * sin;
+        const py = sx * sin + y * cos;
+        minX = Math.min(minX, px); maxX = Math.max(maxX, px);
+        minY = Math.min(minY, py); maxY = Math.max(maxY, py);
+    }
+    minX = Math.floor(minX); minY = Math.floor(minY); maxX = Math.ceil(maxX); maxY = Math.ceil(maxY);
+    const w = maxX - minX;
+    const h = maxY - minY;
+    const svg = m.svg
+        .replace(tail[0], tail[0].replace(/transform="[^"]*"/, `transform="${tailTransform(rot, stretch)}"`))
+        .replace(/viewBox="[^"]*"/, `viewBox="${minX} ${minY} ${w} ${h}"`)
+        .replace(/width="[^"]*" height="[^"]*"/, `width="${w}" height="${h}"`);
+    return { svg, w, h, ax: -minX, ay: -minY };
+}
+
 export function createMap(element, dotnet, options) {
     const map = L.map(element, {
         worldCopyJump: true,
@@ -424,6 +479,7 @@ export function createMap(element, dotnet, options) {
             }
         }
 
+        stretchTails(element, currentStretch);
         if (fit) fitToMarkers();
     }
 
@@ -434,6 +490,7 @@ export function createMap(element, dotnet, options) {
             draft = null;
             return;
         }
+        queueMicrotask(() => stretchTails(element, currentStretch));
 
         const key = iconKey(m);
         if (draft) {
@@ -570,6 +627,7 @@ export function createMap(element, dotnet, options) {
 
     // base: the largest frame of the export's shape; rect: the part actually captured (narrower when stretching to fill).
     let exportFrame = null; // { el, world, badge, aspect, centerLng, fill, base, rect }
+    let currentStretch = 1; // the stretch preview currently shown (1 = none)
 
     // The part of the map not covered by the side panel / bottom sheet.
     function visibleArea() {
@@ -623,6 +681,8 @@ export function createMap(element, dotnet, options) {
 
     function applyStretchPreview(stretch, originX) {
         const on = stretch >= 1.005;
+        currentStretch = on ? stretch : 1;
+        stretchTails(element, currentStretch);
         element.classList.toggle('atlas-stretched', on);
         element.style.transform = on ? `scaleX(${stretch})` : '';
         element.style.transformOrigin = on ? `${originX}px 50%` : '';
@@ -638,30 +698,69 @@ export function createMap(element, dotnet, options) {
 
     // The export shows one copy of the world, from centerLng - 180° to centerLng + 180°.
     // Inside the frame, everything outside that copy is covered in plain sea colour.
+    // Which copy: the one covering most of the frame. When several do equally (a world smaller than the frame),
+    // the one already showing (worldX) is kept, so it can be dragged around inside the frame.
     function worldRectInContainer() {
         const r = exportFrame.rect;
         const frameLng = map.containerPointToLatLng([r.x + r.w / 2, r.y + r.h / 2]).lng;
-        const lng = nearestLng(exportFrame.centerLng, frameLng);
+        const base = nearestLng(exportFrame.centerLng, frameLng);
+        const worldPx = 256 * Math.pow(2, map.getZoom());
+        const baseX = map.latLngToContainerPoint([0, base]).x;
+        const last = exportFrame.worldX ?? r.x + r.w / 2;
+        let lng = base;
+        let best = null;
+        for (let k = -2; k <= 2; k++) {
+            const cx = baseX + k * worldPx;
+            const overlap = Math.max(0, Math.min(cx + worldPx / 2, r.x + r.w) - Math.max(cx - worldPx / 2, r.x));
+            const score = [Math.round(overlap), -Math.abs(cx - last)];
+            if (!best || score[0] > best[0] || (score[0] === best[0] && score[1] > best[1])) {
+                best = score;
+                lng = base + k * 360;
+            }
+        }
         const nw = map.latLngToContainerPoint([85.0511, lng - 180]);
         const se = map.latLngToContainerPoint([-85.0511, lng + 180]);
-        return { x: nw.x, y: nw.y, w: se.x - nw.x, h: se.y - nw.y, centerX: (nw.x + se.x) / 2 };
+        return { x: nw.x, y: nw.y, w: se.x - nw.x, h: se.y - nw.y, centerX: (nw.x + se.x) / 2, lng };
     }
 
     function updateWorldMask() {
         if (!exportFrame?.rect) return;
         const r = exportFrame.rect;
         const w = worldRectInContainer();
+        exportFrame.worldX = w.centerX;
         exportFrame.el.style.setProperty('--export-sea', paletteFor(theme, settings).water);
         Object.assign(exportFrame.world.style, {
             left: `${w.x - r.x}px`, top: `${w.y - r.y}px`, width: `${w.w}px`, height: `${w.h}px`,
         });
     }
 
-    // Keeps the chosen centre longitude in the middle of the frame (vertical panning is still free).
+    // Puts the chosen centre longitude in the middle of the frame (used when framing starts or the centre changes).
     function snapToCenter(animate = true) {
         if (!exportFrame?.rect) return;
         const r = exportFrame.rect;
+        exportFrame.worldX = null;
         const dx = worldRectInContainer().centerX - (r.x + r.w / 2);
+        if (Math.abs(dx) > 0.5) map.panBy([dx, 0], { animate, duration: 0.3 });
+    }
+
+    // The picture can be dragged freely, but it always shows a single copy of the world: when the world is wider
+    // than the frame, the frame must stay inside it (so the cut at centreLng ± 180° never shows); when it's
+    // narrower, the world must stay inside the frame. This nudges the map back if a drag went past those limits.
+    function clampToWorld(animate = true) {
+        if (!exportFrame?.rect) return;
+        const r = exportFrame.rect;
+        const w = worldRectInContainer();
+        const left = w.x - r.x;
+        const right = w.x + w.w - (r.x + r.w);
+        let dx = 0;
+        if (w.w >= r.w) {
+            if (left > 0) dx = left;
+            else if (right < 0) dx = right;
+        } else if (left < 0) {
+            dx = left;
+        } else if (right > 0) {
+            dx = right;
+        }
         if (Math.abs(dx) > 0.5) map.panBy([dx, 0], { animate, duration: 0.3 });
     }
 
@@ -669,7 +768,7 @@ export function createMap(element, dotnet, options) {
     let snapTimer = 0;
     const onExportMoveEnd = () => {
         clearTimeout(snapTimer);
-        snapTimer = setTimeout(() => snapToCenter(true), 80);
+        snapTimer = setTimeout(() => clampToWorld(true), 80);
     };
 
     function startExport(aspect, centerLng, stretch) {
@@ -706,7 +805,7 @@ export function createMap(element, dotnet, options) {
         if (!exportFrame) return;
         exportFrame.stretch = clampStretch(stretch);
         updateFrameWidth();
-        snapToCenter(false);
+        clampToWorld(false);
     }
 
     function setExportCenter(centerLng) {
@@ -734,6 +833,7 @@ export function createMap(element, dotnet, options) {
     function fitToFrame() {
         const points = [...markers.values()].map(e => e.marker.getLatLng());
         if (!exportFrame || points.length === 0) return;
+        exportFrame.worldX = null; // the view jumps to the chosen centre; pick the copy found there
         // Places must fit in the captured part of the frame (narrower than the box when stretching).
         const r = exportFrame.rect;
         const c = exportFrame.centerLng;
@@ -771,8 +871,9 @@ export function createMap(element, dotnet, options) {
         const sx = width / renderW;
         const zoom = map.getZoom() + Math.log2(factor);
         const frameCenter = map.containerPointToLatLng([r.x + r.w / 2, r.y + r.h / 2]);
-        // Horizontally the picture is always centred on the chosen longitude, so there's exactly one world.
-        const center = L.latLng(frameCenter.lat, exportFrame ? exportFrame.centerLng : frameCenter.lng);
+        const center = L.latLng(frameCenter.lat, normalizeLng(frameCenter.lng));
+        // The picture shows the one copy of the world that runs from worldLng - 180° to worldLng + 180°.
+        const worldLng = exportFrame ? worldRectInContainer().lng - (frameCenter.lng - center.lng) : center.lng;
         // Markers keep their on-screen proportions to the map, just at the export's resolution.
         const markerScale = factor * markerScaleAt(map.getZoom());
         const palette = paletteFor(theme, settings);
@@ -812,7 +913,7 @@ export function createMap(element, dotnet, options) {
         if (exportFrame) {
             // Cover the repeated copies of the world (and anything past the poles) with sea.
             const worldSize = 256 * Math.pow(2, zoom);
-            const left = renderW / 2 - worldSize / 2;
+            const left = renderW / 2 + (worldLng - 180 - center.lng) / 360 * worldSize;
             const top = height / 2 - mercatorY(center.lat) * worldSize;
             bctx.fillStyle = palette.water;
             bctx.fillRect(0, 0, Math.max(0, left), height);
@@ -842,13 +943,13 @@ export function createMap(element, dotnet, options) {
         };
 
         for (const m of list) {
-            const p = nearestCopy(project, m.lat, m.lng, center.lng);
-            await drawMarker(ctx, m, p, markerScale);
+            const p = nearestCopy(project, m.lat, m.lng, worldLng);
+            await drawMarker(ctx, stretchedMarker(m, sx), p, markerScale);
         }
         if (settings.showPlaceLabels) {
             for (const m of list) {
                 if (!m.label) continue;
-                const p = nearestCopy(project, m.lat, m.lng, center.lng);
+                const p = nearestCopy(project, m.lat, m.lng, worldLng);
                 drawLabel(ctx, m, p, markerScale, factor, labelStyle);
             }
         }

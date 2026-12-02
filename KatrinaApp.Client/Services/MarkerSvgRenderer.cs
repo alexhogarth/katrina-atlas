@@ -43,6 +43,9 @@ public static partial class MarkerSvgRenderer
 
         var defs = new StringBuilder();
         var body = new StringBuilder();
+        // Shooting-star tails are drawn in their own group so a sideways stretch can re-aim them (see worldMap.js).
+        var tail = new StringBuilder();
+        var tailExtents = new List<(double X, double Y)>();
         // Extent of the drawing: a circle of radius `reach` around the anchor plus any extra (unrotated) points.
         double reach;
         var extents = new List<(double X, double Y)>();
@@ -51,7 +54,8 @@ public static partial class MarkerSvgRenderer
         switch (style.Shape)
         {
             case MarkerShape.ShootingStar:
-                reach = RenderShootingStar(style, id, size, glow, color, defs, body, extents);
+                reach = RenderShootingStar(style, id, size, glow, color, defs, body, tail, tailExtents);
+                extents.AddRange(tailExtents);
                 hitR = Math.Max(h * 0.9, 8);
                 break;
 
@@ -158,19 +162,32 @@ public static partial class MarkerSvgRenderer
         var svg = new StringBuilder()
             .Append($"""<svg xmlns="http://www.w3.org/2000/svg" class="km-svg" {dims} viewBox="{F(minX)} {F(minY)} {F(width)} {F(height)}" style="overflow:visible;{filter}animation-delay:-{F(delay)}s">""")
             .Append(defs.Length > 0 ? $"<defs>{defs}</defs>" : "")
-            .Append($"""<g transform="rotate({F(rotation)})">""")
-            .Append($"""<g opacity="{F(Math.Clamp(style.Opacity, 0.1, 1))}">{body}</g>""")
-            .Append($"""<circle class="km-hit" cx="{F(hitX)}" cy="{F(hitY)}" r="{F(hitR)}" fill="transparent"/>""")
-            .Append("</g></svg>")
+            .Append($"""<g opacity="{F(Math.Clamp(style.Opacity, 0.1, 1))}">""")
+            .Append(tail.Length > 0 ? TailGroup(tail, tailExtents, rotation, pad) : "")
+            .Append($"""<g transform="rotate({F(rotation)})">{body}</g></g>""")
+            .Append($"""<g transform="rotate({F(rotation)})"><circle class="km-hit" cx="{F(hitX)}" cy="{F(hitY)}" r="{F(hitR)}" fill="transparent"/></g>""")
+            .Append("</svg>")
             .ToString();
 
         return new RenderedMarker(svg, width, height, -minX, -minY,
             Math.Round(hitX * cos - hitY * sin, 2), Math.Round(hitX * sin + hitY * cos, 2), hitR);
     }
 
+    /// <summary>
+    /// The tail in its own rotated group. data-rot is its rotation and data-box its unrotated bounds (min x, min y,
+    /// max x, max y, padded for the glow), so a stretched map or export can re-aim it at the same spot on the map.
+    /// </summary>
+    private static string TailGroup(StringBuilder tail, List<(double X, double Y)> extents, double rotation, double pad)
+    {
+        var box = string.Join(',',
+            F(extents.Min(e => e.X) - pad), F(extents.Min(e => e.Y) - pad),
+            F(extents.Max(e => e.X) + pad), F(extents.Max(e => e.Y) + pad));
+        return $"""<g class="km-tail" transform="rotate({F(rotation)})" data-rot="{F(rotation)}" data-box="{box}">{tail}</g>""";
+    }
+
     /// <summary>Head sits on the anchor; the tail extends along -X (before rotation) as a tapered, curved comet trail.</summary>
     private static double RenderShootingStar(MarkerStyle style, string id, double size, double glow, string color,
-        StringBuilder defs, StringBuilder body, List<(double X, double Y)> extents)
+        StringBuilder defs, StringBuilder body, StringBuilder tail, List<(double X, double Y)> extents)
     {
         var h = size / 2;
         var length = Math.Clamp(style.TailLength, 0, MarkerStyle.MaxTailLength);
@@ -206,8 +223,8 @@ public static partial class MarkerSvgRenderer
 
             defs.Append($"""<linearGradient id="{id}-tail" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="{F(end.X)}" y2="{F(end.Y)}"><stop offset="0" stop-color="{color}" stop-opacity="0.95"/><stop offset="0.3" stop-color="{color}" stop-opacity="0.5"/><stop offset="1" stop-color="{color}" stop-opacity="0"/></linearGradient>""");
             defs.Append($"""<linearGradient id="{id}-core" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="{F(end.X)}" y2="{F(end.Y)}"><stop offset="0" stop-color="#ffffff" stop-opacity="0.95"/><stop offset="0.55" stop-color="#ffffff" stop-opacity="0"/></linearGradient>""");
-            body.Append($"""<path d="{left}{string.Concat(right)}Z" fill="url(#{id}-tail)"/>""");
-            body.Append($"""<path d="M0,0Q{F(c.X)},{F(c.Y)} {F(end.X)},{F(end.Y)}" fill="none" stroke="url(#{id}-core)" stroke-width="{F(width * 0.28)}" stroke-linecap="round"/>""");
+            tail.Append($"""<path d="{left}{string.Concat(right)}Z" fill="url(#{id}-tail)"/>""");
+            tail.Append($"""<path d="M0,0Q{F(c.X)},{F(c.Y)} {F(end.X)},{F(end.Y)}" fill="none" stroke="url(#{id}-core)" stroke-width="{F(width * 0.28)}" stroke-linecap="round"/>""");
         }
 
         var headGlow = h * (1.2 + glow * 1.3);
