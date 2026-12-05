@@ -174,15 +174,18 @@
     map.on('click', (e) => { if (phase === 'guess') placeGuess(e.latlng); });
     window.addEventListener('resize', () => { map.invalidateSize(); });
   }
-  function fitUK(animate) {
+  // lastFitZoom: the zoom of the last "show the whole area" fit, so we can tell whether the
+  // player has zoomed in themselves (then a resize keeps their view) or not (then we re-fit).
+  let lastFitZoom = null;
+  function fitBoundsTracked(bounds, animate, pad) {
     map.invalidateSize();
-    map.fitBounds(UK, { animate, padding: [12, 12] });
+    map.fitBounds(bounds, { animate, padding: [pad, pad] });
+    lastFitZoom = map.getBoundsZoom(bounds, false, L.point(pad * 2, pad * 2));
   }
+  function fitUK(animate) { fitBoundsTracked(UK, animate, 12); }
   function fitArea(animate) {
-    if (game && game.region) {
-      map.invalidateSize();
-      map.fitBounds(game.region.bounds, { animate, padding: [20, 20] });
-    } else fitUK(animate);
+    if (game && game.region) fitBoundsTracked(game.region.bounds, animate, 20);
+    else fitUK(animate);
   }
   const PIN_SVG = '<svg width="30" height="40" viewBox="0 0 30 40" aria-hidden="true"><path d="M15 38.5S3 24.5 3 15a12 12 0 1 1 24 0c0 9.5-12 23.5-12 23.5z" fill="#a23b2c" stroke="#fff" stroke-width="3"/><circle cx="15" cy="15" r="4.6" fill="#fff"/></svg>';
   const guessIcon = () => L.divIcon({ className: 'pin-guess', html: PIN_SVG, iconSize: [30, 40], iconAnchor: [15, 39] });
@@ -192,11 +195,12 @@
   function placeGuess(latlng) {
     if (!guessMarker) {
       guessMarker = L.marker(latlng, { icon: guessIcon(), draggable: true, autoPan: true, keyboard: false }).addTo(roundLayer);
-      guessMarker.on('dragend', () => { game.rounds[game.i].guess = guessMarker.getLatLng(); });
+      guessMarker.on('dragend', () => { game.rounds[game.i].guess = guessMarker.getLatLng(); updateFsBars(); });
     } else {
       guessMarker.setLatLng(latlng);
     }
     game.rounds[game.i].guess = latlng;
+    updateFsBars();
     $('mapTip').classList.add('gone');
     const btn = $('lockBtn');
     btn.disabled = false;
@@ -288,6 +292,7 @@
     $('bestLine').textContent = bits.join(' · ');
   }
   function showStart() {
+    setFullscreen(false);
     phase = 'start';
     $('startOverlay').hidden = false;
     $('finalOverlay').hidden = true;
@@ -442,6 +447,7 @@
   }
 
   function startRound() {
+    setFullscreen(false);
     phase = 'guess';
     document.body.classList.remove('revealed');
     const rd = game.rounds[game.i];
@@ -536,12 +542,75 @@
     $('revealControls').hidden = false;
     $('nextBtn').textContent = game.i + 1 < ROUNDS ? 'Next pub →' : 'Last orders — see your tab →';
     $('nextBtn').focus({ preventScroll: true });
+    updateFsBars();
+    requestAnimationFrame(() => { map.invalidateSize(); fitReveal(); });
+  }
+  function fitReveal() {
+    const rd = game.rounds[game.i];
+    const actual = L.latLng(rd.pub.lat, rd.pub.lng);
+    const size = map.getSize();
+    const pad = Math.min(60, Math.round(Math.min(size.x, size.y) / 6));
+    const extra = fs ? 70 : 0; // room for the floating bars
+    if (rd.km < 2) map.setView(actual, 14, { animate: true });
+    else map.fitBounds(L.latLngBounds([rd.guess, actual]), { paddingTopLeft: [pad, pad + 40 + extra], paddingBottomRight: [pad, pad + extra], maxZoom: 13, animate: true });
+  }
+
+  // ---------- full-screen map ----------
+  let fs = false;
+  const svgIcon = (d) => '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + d + '"/></svg>';
+  const FS_OPEN = svgIcon('M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5');
+  const FS_CLOSE = svgIcon('M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5');
+  function setFullscreen(on) {
+    if (on === fs) return;
+    fs = on;
+    document.body.classList.toggle('fs', on);
+    const btn = $('fsBtn');
+    btn.innerHTML = on ? FS_CLOSE : FS_OPEN;
+    btn.title = on ? 'Exit full screen' : 'Full-screen map';
+    btn.setAttribute('aria-label', btn.title);
+    updateFsBars();
+    // Real browser full screen where it's allowed (hides the address bar on phones); the
+    // in-page layout above works on its own where it isn't (e.g. iPhone Safari).
+    try {
+      const d = document;
+      if (on && !d.fullscreenElement && d.documentElement.requestFullscreen) d.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+      else if (!on && d.fullscreenElement && d.exitFullscreen) d.exitFullscreen().catch(() => {});
+    } catch (e) { /* not supported */ }
+    refitAfterResize();
+  }
+  // After the map changes size: re-fit the result, or the overview if the player hasn't zoomed in.
+  function refitAfterResize() {
+    const wasOverview = lastFitZoom !== null && map.getZoom() <= lastFitZoom;
     requestAnimationFrame(() => {
       map.invalidateSize();
-      const pad = Math.min(60, Math.round(Math.min(map.getSize().x, map.getSize().y) / 6));
-      if (rd.km < 2) map.setView(actual, 14, { animate: true });
-      else map.fitBounds(L.latLngBounds([rd.guess, actual]), { paddingTopLeft: [pad, pad + 40], paddingBottomRight: [pad, pad], maxZoom: 13, animate: true });
+      if (phase === 'reveal') { fitReveal(); return; }
+      if (phase === 'draw') { if (wasOverview && !draft) fitUK(false); return; }
+      if (phase !== 'guess') return;
+      if (wasOverview) fitArea(false);
+      const g = game.rounds[game.i].guess;
+      if (g && !map.getBounds().contains(g)) map.panTo(g, { animate: false });
     });
+  }
+  function updateFsBars() {
+    const show = fs && game && (phase === 'guess' || phase === 'reveal');
+    $('fsTop').hidden = !show;
+    $('fsBottom').hidden = !show;
+    if (!show) return;
+    // keep the map credit above the bottom bar, however tall it wraps
+    requestAnimationFrame(() => document.body.style.setProperty('--fsb', $('fsBottom').offsetHeight + 'px'));
+    const rd = game.rounds[game.i];
+    $('fsTop').innerHTML = esc(rd.pub.name) + '<small>Round ' + (game.i + 1) + ' of ' + ROUNDS +
+      (phase === 'reveal' ? ' · ' + esc(rd.pub.town) : '') + '</small>';
+    if (phase === 'reveal') {
+      $('fsStatus').textContent = '📍 ' + distText(rd.km) + ' away · +' + fmt(rd.locPts);
+      $('fsDone').textContent = '✓ Back to the results';
+    } else if (rd.guess) {
+      $('fsStatus').textContent = '📍 Pin dropped. Drag it or tap again to move it';
+      $('fsDone').textContent = '✓ Done: now price the pint';
+    } else {
+      $('fsStatus').textContent = 'Tap the map to drop your pin';
+      $('fsDone').textContent = '✓ Back';
+    }
   }
 
   function quip(rd) {
@@ -582,6 +651,7 @@
   }
 
   function finish() {
+    setFullscreen(false);
     phase = 'done';
     const rs = game.rounds;
     const loc = rs.reduce((s, r) => s + r.locPts, 0);
@@ -753,6 +823,13 @@
         else { opts.area = 'uk'; showStart(); }
       });
     }
+    $('fsBtn').innerHTML = FS_OPEN;
+    $('fsBtn').addEventListener('click', () => setFullscreen(!fs));
+    $('fsDone').addEventListener('click', () => setFullscreen(false));
+    document.addEventListener('fullscreenchange', () => {
+      if (!document.fullscreenElement && fs) setFullscreen(false); // Esc / back gesture
+      else refitAfterResize();
+    });
     $('drawToggle').addEventListener('click', () => setDrawOn(!drawOn));
     $('drawClear').addEventListener('click', () => setDraft(null));
     $('drawCancel').addEventListener('click', () => exitDraw(false));
@@ -775,6 +852,7 @@
         else if (e.key === 'ArrowRight') showPhoto(gal.i + 1);
         return;
       }
+      if (fs && (e.key === 'Escape' || (e.key === 'Enter' && !e.target.closest('button, a, input, summary')))) { setFullscreen(false); return; }
       if (phase === 'draw') { if (e.key === 'Escape') exitDraw(false); return; }
       if (e.key !== 'Enter' || e.target.closest('button, a, input, summary')) return;
       if (phase === 'guess') lockIn(); else if (phase === 'reveal') next();

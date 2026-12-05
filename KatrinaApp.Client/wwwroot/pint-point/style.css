@@ -227,6 +227,39 @@ button { font: inherit; cursor: pointer; }
 .drawing .leaflet-bottom.leaflet-right { bottom: 70px; }
 .area-link { background: none; border: 0; padding: 0; color: var(--green-3); text-decoration: underline; font-weight: 600; font-size: inherit; }
 
+/* ---------- full-screen map ---------- */
+.map-fs {
+  position: absolute; z-index: 650; top: 10px; right: 12px; width: 40px; height: 40px;
+  display: flex; align-items: center; justify-content: center; padding: 0;
+  background: #fff; color: var(--green); border: 2px solid rgba(0, 0, 0, .2); border-radius: 10px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .2);
+}
+.map-fs:hover { background: #f4f4f4; }
+.fs .topbar { display: none; }
+.fs .game { grid-template-columns: 1fr; grid-template-rows: 1fr; grid-template-areas: "map"; }
+.fs .card, .fs .controls, .fs .map-tip { display: none; }
+.fs .map-fs { top: max(10px, env(safe-area-inset-top)); }
+.fs-top {
+  position: absolute; z-index: 640; top: max(10px, env(safe-area-inset-top)); left: 56px; right: 64px;
+  margin: 0 auto; max-width: 520px; text-align: center;
+  background: linear-gradient(180deg, var(--green-2), var(--green)); color: var(--brass-2);
+  border: 2px solid var(--brass); border-radius: 12px; padding: 7px 12px; box-shadow: var(--shadow);
+  font-family: var(--serif); font-weight: 700; font-size: 1.1rem; line-height: 1.2;
+}
+.fs-top small { display: block; font-family: var(--sans); font-weight: 500; font-size: .75rem; color: var(--cream); opacity: .85; }
+.fs-bottom {
+  position: absolute; z-index: 640; left: 0; right: 0; bottom: 0;
+  padding: 14px 12px max(14px, env(safe-area-inset-bottom));
+  display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap;
+  background: linear-gradient(to top, rgba(247, 241, 227, .96), rgba(247, 241, 227, 0));
+}
+.fs-status {
+  background: rgba(255, 250, 240, .97); border: 1px solid var(--line); border-radius: 999px;
+  padding: 8px 14px; font-weight: 600; box-shadow: var(--shadow);
+}
+.fs .leaflet-bottom.leaflet-right { bottom: var(--fsb, 76px); }
+.drawing .draw-bar { right: 60px; }
+
 /* ---------- controls ---------- */
 .price-q { display: block; font-size: .98rem; margin-bottom: 6px; }
 .price-q strong { color: var(--green); }

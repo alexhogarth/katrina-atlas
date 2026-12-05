@@ -58,6 +58,12 @@
     <div class="map-wrap">
       <div id="map" aria-label="Map of the UK. Click or tap to drop your pin."></div>
       <div class="map-tip" id="mapTip">Tap the map to drop your pin</div>
+      <button class="map-fs" id="fsBtn" type="button" aria-label="Full-screen map" title="Full-screen map"></button>
+      <div class="fs-top" id="fsTop" hidden></div>
+      <div class="fs-bottom" id="fsBottom" hidden>
+        <span class="fs-status" id="fsStatus">Tap the map to drop your pin</span>
+        <button class="btn btn-primary" id="fsDone" type="button">&#10003; Done</button>
+      </div>
       <div class="draw-bar" id="drawBar" hidden>
         <div class="draw-help" id="drawHelp">Draw a loop around the area you want to play</div>
         <div class="draw-tools">
