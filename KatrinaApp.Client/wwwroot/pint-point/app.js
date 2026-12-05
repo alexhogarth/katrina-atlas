@@ -65,7 +65,7 @@
     const s = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * toR) * Math.cos(b.lat * toR) * Math.sin(dLng / 2) ** 2;
     return 2 * R * Math.asin(Math.sqrt(s));
   }
-  const locPoints = (km) => (km < 0.5 ? MAX_PTS : Math.round(MAX_PTS * Math.exp(-km / LOC_SCALE_KM)));
+  const locPoints = (km, scale = LOC_SCALE_KM) => (km < Math.min(0.5, scale / 40) ? MAX_PTS : Math.round(MAX_PTS * Math.exp(-km / scale)));
   const pricePoints = (off) => (off < 0.005 ? MAX_PTS : Math.round(MAX_PTS * Math.exp(-off / PRICE_SCALE)));
   function distText(km) {
     if (km < 1) return Math.round(km * 1000) + ' m';
@@ -93,11 +93,69 @@
   // ---------- state ----------
   let DATA = null;
   let PRICE_MIN = 1.5, PRICE_MAX = 8.5;
-  const opts = { mode: 'mixed', photos: true };
+  const opts = { mode: 'mixed', photos: true, area: 'uk', region: null };
   let game = null;   // { seed, mode, photos, daily, rounds: [...], i, total }
   let challenge = null;
-  let map, roundLayer, guessMarker = null, finalMap = null;
+  let map, roundLayer, regionLayer, guessMarker = null, finalMap = null;
   let phase = 'start';
+
+  // ---------- regions ----------
+  // A locked region is a polygon of [lat, lng] rounded to 3 d.p. (~100 m), shared in links
+  // as an encoded polyline so a mate gets exactly the same area (and so the same pubs).
+  function encodePoly(pts) {
+    let out = '', pLat = 0, pLng = 0;
+    const enc = (v) => {
+      v = v < 0 ? ~(v << 1) : v << 1;
+      let str = '';
+      while (v >= 0x20) { str += String.fromCharCode((0x20 | (v & 0x1f)) + 63); v >>= 5; }
+      return str + String.fromCharCode(v + 63);
+    };
+    for (const [lat, lng] of pts) {
+      const a = Math.round(lat * 1e3), b = Math.round(lng * 1e3);
+      out += enc(a - pLat) + enc(b - pLng);
+      pLat = a; pLng = b;
+    }
+    return out;
+  }
+  function decodePoly(str) {
+    const pts = [];
+    let i = 0, lat = 0, lng = 0;
+    const dec = () => {
+      let r = 0, sh = 0, b;
+      do {
+        if (i >= str.length) throw new Error('bad area');
+        b = str.charCodeAt(i++) - 63;
+        r |= (b & 0x1f) << sh; sh += 5;
+      } while (b >= 0x20);
+      return r & 1 ? ~(r >> 1) : r >> 1;
+    };
+    while (i < str.length) { lat += dec(); lng += dec(); pts.push([lat / 1e3, lng / 1e3]); }
+    return pts;
+  }
+  function inPoly(lat, lng, pts) { // even–odd rule, fine for scribbled loops
+    let inside = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [yi, xi] = pts[i], [yj, xj] = pts[j];
+      if ((yi > lat) !== (yj > lat) && lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+  function makeRegion(pts) {
+    const bounds = L.latLngBounds(pts);
+    return { pts, code: encodePoly(pts), bounds, diagKm: haversineKm(bounds.getSouthWest(), bounds.getNorthEast()) };
+  }
+  // Location scoring scales with the area so a small patch is as tough as the whole UK.
+  const regionScale = (region) => (region ? Math.min(LOC_SCALE_KM, Math.max(2, region.diagKm / 4)) : LOC_SCALE_KM);
+  function eligible(mode, photos, region) {
+    const pool = MODES[mode].beers;
+    return DATA.pubs.filter((p) => pool.some((b) => b in p.pints) && (!photos || p.img.length) &&
+      (!region || inPoly(p.lat, p.lng, region.pts)));
+  }
+  const outlineStyle = { color: '#173d2e', weight: 2, dashArray: '6 6', fillColor: '#d4a537', fillOpacity: 0.06, interactive: false };
+  function showRegionOutline(region) {
+    regionLayer.clearLayers();
+    if (region) L.polygon(region.pts, outlineStyle).addTo(regionLayer);
+  }
 
   // ---------- map ----------
   function tiles() {
@@ -107,8 +165,10 @@
     });
   }
   function initMap() {
-    map = L.map('map', { zoomSnap: 0.25, maxBounds: UK.pad(0.6), maxBoundsViscosity: 0.8, worldCopyJump: false });
+    // Whole zoom levels only: at fractional zoom, tile edges show faint seams.
+    map = L.map('map', { maxBounds: UK.pad(0.6), maxBoundsViscosity: 0.8, worldCopyJump: false });
     tiles().addTo(map);
+    regionLayer = L.layerGroup().addTo(map);
     roundLayer = L.layerGroup().addTo(map);
     fitUK(false);
     map.on('click', (e) => { if (phase === 'guess') placeGuess(e.latlng); });
@@ -117,6 +177,12 @@
   function fitUK(animate) {
     map.invalidateSize();
     map.fitBounds(UK, { animate, padding: [12, 12] });
+  }
+  function fitArea(animate) {
+    if (game && game.region) {
+      map.invalidateSize();
+      map.fitBounds(game.region.bounds, { animate, padding: [20, 20] });
+    } else fitUK(animate);
   }
   const PIN_SVG = '<svg width="30" height="40" viewBox="0 0 30 40" aria-hidden="true"><path d="M15 38.5S3 24.5 3 15a12 12 0 1 1 24 0c0 9.5-12 23.5-12 23.5z" fill="#a23b2c" stroke="#fff" stroke-width="3"/><circle cx="15" cy="15" r="4.6" fill="#fff"/></svg>';
   const guessIcon = () => L.divIcon({ className: 'pin-guess', html: PIN_SVG, iconSize: [30, 40], iconAnchor: [15, 39] });
@@ -138,10 +204,10 @@
   }
 
   // ---------- pub selection ----------
-  function pickRounds(seed, mode, photos) {
+  function pickRounds(seed, mode, photos, region) {
     const r = rng(seed + '|' + mode + '|' + (photos ? 'p' : 'n'));
     const pool = MODES[mode].beers;
-    let cands = DATA.pubs.filter((p) => pool.some((b) => b in p.pints) && (!photos || p.img.length));
+    let cands = eligible(mode, photos, region);
     // Fisher–Yates with the seeded RNG
     cands = cands.slice();
     for (let i = cands.length - 1; i > 0; i--) {
@@ -149,7 +215,8 @@
       [cands[i], cands[j]] = [cands[j], cands[i]];
     }
     const chosen = [];
-    for (const spacing of [MIN_SPACING_KM, 15, 0]) {
+    const spacings = region ? [Math.min(MIN_SPACING_KM, region.diagKm / 6), Math.min(15, region.diagKm / 12), 0] : [MIN_SPACING_KM, 15, 0];
+    for (const spacing of spacings) {
       for (const p of cands) {
         if (chosen.length >= ROUNDS) break;
         if (chosen.includes(p)) continue;
@@ -177,13 +244,39 @@
     }
     setMode(opts.mode);
     $('photosToggle').checked = opts.photos;
-    $('photosToggle').addEventListener('change', (e) => { opts.photos = e.target.checked; updateBest(); });
+    $('photosToggle').addEventListener('change', (e) => { opts.photos = e.target.checked; updateBest(); updateArea(); });
   }
   function setMode(key) {
     opts.mode = key;
     for (const c of $('modeChips').children) c.setAttribute('aria-checked', String(c.dataset.mode === key));
     $('modeHelp').textContent = MODES[key].help;
     updateBest();
+    updateArea();
+  }
+  function updateArea() {
+    const isRegion = Boolean(opts.area === 'region' && opts.region);
+    for (const c of $('areaChips').children) c.setAttribute('aria-checked', String((c.dataset.area === 'region') === isRegion));
+    const help = $('areaHelp');
+    if (!DATA) { help.textContent = ''; return; }
+    if (!isRegion) {
+      help.textContent = 'All ' + fmt(DATA.pubs.length) + ' pubs, from Cornwall to the Highlands. Or lock a region and draw your own patch.';
+    } else {
+      const n = eligible(opts.mode, opts.photos, opts.region).length;
+      const half = regionScale(opts.region) * Math.LN2;
+      help.innerHTML = (n >= ROUNDS
+        ? '🔒 Locked to your area: <strong>' + n + ' pubs</strong>. Half the location points if you’re ' + (half < 10 ? half.toFixed(1) : fmt(half)) + ' km out. '
+        : '<span class="warn">Only ' + n + ' pub' + (n === 1 ? '' : 's') + ' in your area with this pint/photo setting — need ' + ROUNDS + '.</span> ') +
+        '<button type="button" class="area-link" id="redrawBtn">Redraw</button>';
+      $('redrawBtn').addEventListener('click', enterDraw);
+    }
+    refreshStartBtn();
+  }
+  function refreshStartBtn() {
+    const sb = $('startBtn');
+    if (!DATA) return;
+    const short = opts.area === 'region' && opts.region && eligible(opts.mode, opts.photos, opts.region).length < ROUNDS;
+    sb.disabled = Boolean(short);
+    sb.textContent = short ? 'Need ' + ROUNDS + '+ pubs in your area' : sb.dataset.label || 'New game';
   }
   function bestKey(mode, photos) { return 'best.' + mode + (photos ? '' : '.nophotos'); }
   function updateBest() {
@@ -199,13 +292,142 @@
     $('startOverlay').hidden = false;
     $('finalOverlay').hidden = true;
     updateBest();
+    updateArea();
+    const region = opts.area === 'region' ? opts.region : null;
+    if (DATA) {
+      roundLayer.clearLayers();
+      guessMarker = null;
+      showRegionOutline(region);
+      requestAnimationFrame(() => {
+        map.invalidateSize();
+        if (region) map.fitBounds(region.bounds.pad(0.15)); else fitUK(false);
+      });
+    }
+  }
+
+  // ---------- drawing a region ----------
+  let drawLayer, dots = [], draft = null, draftPoly = null, drawOn = true;
+  let stroke = null, strokeLine = null, lastXY = null;
+  const pointers = new Set();
+  const draftStyle = { color: '#173d2e', weight: 3, fillColor: '#d4a537', fillOpacity: 0.18, interactive: false };
+
+  function initDrawing() {
+    drawLayer = L.layerGroup().addTo(map);
+    const el = map.getContainer();
+    el.addEventListener('pointerdown', (e) => {
+      if (phase !== 'draw') return;
+      if (e.isPrimary) pointers.clear();
+      pointers.add(e.pointerId);
+      if (pointers.size > 1) { cancelStroke(); return; } // second finger: let Leaflet pinch-zoom
+      if (!drawOn || e.target.closest('.leaflet-control')) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      stroke = [map.mouseEventToLatLng(e)];
+      lastXY = [e.clientX, e.clientY];
+      strokeLine = L.polyline(stroke, { color: '#a23b2c', weight: 3, interactive: false }).addTo(drawLayer);
+      try { el.setPointerCapture(e.pointerId); } catch (err) { /* not capturable */ }
+      e.preventDefault();
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!stroke || pointers.size > 1) return;
+      if (Math.hypot(e.clientX - lastXY[0], e.clientY - lastXY[1]) < 4) return;
+      lastXY = [e.clientX, e.clientY];
+      stroke.push(map.mouseEventToLatLng(e));
+      strokeLine.setLatLngs(stroke);
+    });
+    el.addEventListener('pointerup', (e) => { pointers.delete(e.pointerId); if (stroke) finishStroke(); });
+    el.addEventListener('pointercancel', (e) => { pointers.delete(e.pointerId); cancelStroke(); });
+  }
+  function cancelStroke() {
+    if (strokeLine) strokeLine.remove();
+    stroke = strokeLine = null;
+  }
+  function finishStroke() {
+    const pts = stroke;
+    cancelStroke();
+    if (pts.length < 3) return;
+    const px = pts.map((ll) => map.latLngToLayerPoint(ll));
+    const size = L.bounds(px).getSize();
+    if (size.x < 24 && size.y < 24) return; // a tap or a tiny scribble
+    let tol = 2, simple;
+    do { simple = L.LineUtil.simplify(px, tol); tol *= 1.6; } while (simple.length > 60);
+    let ring = simple.map((pt) => map.layerPointToLatLng(pt)).map((ll) => [Math.round(ll.lat * 1e3) / 1e3, Math.round(ll.lng * 1e3) / 1e3]);
+    ring = ring.filter((pt, i, a) => i === 0 || pt[0] !== a[i - 1][0] || pt[1] !== a[i - 1][1]);
+    const last = ring[ring.length - 1];
+    if (ring.length > 1 && last[0] === ring[0][0] && last[1] === ring[0][1]) ring.pop();
+    if (ring.length < 3) return;
+    setDraft(makeRegion(ring));
+  }
+  function setDraft(region) {
+    draft = region;
+    if (draftPoly) draftPoly.remove();
+    draftPoly = region ? L.polygon(region.pts, draftStyle).addTo(drawLayer) : null;
+    updateDraw();
+  }
+  function updateDraw() {
+    let n = 0;
+    for (const d of dots) {
+      const on = Boolean(draft) && inPoly(d.pub.lat, d.pub.lng, draft.pts);
+      if (on) n++;
+      d.m.setStyle(on ? { color: '#173d2e', fillColor: '#f0c75e', radius: 5 } : { color: '#74695b', fillColor: '#c9c1b0', radius: 3 });
+    }
+    const help = $('drawHelp');
+    if (!draft) help.textContent = drawOn ? 'Draw a loop around the area you want to play' : 'Move or zoom the map, then tap ✏️ Draw';
+    else if (n >= ROUNDS) help.textContent = '🔒 ' + n + ' pubs inside. Happy? Or draw again to change it.';
+    else help.innerHTML = '<span class="warn">Only ' + n + ' pub' + (n === 1 ? '' : 's') + ' inside — need at least ' + ROUNDS + '. Draw a bigger loop.</span>';
+    $('drawDone').disabled = !draft || n < ROUNDS;
+    $('drawDone').textContent = draft && n >= ROUNDS ? 'Use this area (' + n + ' pubs)' : 'Use this area';
+  }
+  function setDrawOn(on) {
+    drawOn = on;
+    if (on) map.dragging.disable(); else map.dragging.enable();
+    document.body.classList.toggle('moving', !on);
+    $('drawToggle').textContent = on ? '✋ Move map' : '✏️ Draw';
+    $('drawToggle').setAttribute('aria-pressed', String(!on));
+    updateDraw();
+  }
+  function enterDraw() {
+    if (!DATA) { toast('Still loading the pubs…'); return; }
+    phase = 'draw';
+    $('startOverlay').hidden = true;
+    $('drawBar').hidden = false;
+    $('drawActions').hidden = false;
+    document.body.classList.add('drawing');
+    roundLayer.clearLayers();
+    regionLayer.clearLayers();
+    guessMarker = null;
+    const renderer = L.canvas({ padding: 0.3 });
+    dots = eligible(opts.mode, opts.photos, null).map((pub) => ({
+      pub, m: L.circleMarker([pub.lat, pub.lng], { renderer, radius: 3, weight: 1, fillOpacity: 0.9, interactive: false }).addTo(drawLayer),
+    }));
+    map.doubleClickZoom.disable();
+    map.boxZoom.disable();
+    setDraft(opts.region);
+    setDrawOn(true);
+    requestAnimationFrame(() => {
+      map.invalidateSize();
+      if (draft) map.fitBounds(draft.bounds.pad(0.3)); else fitUK(false);
+    });
+  }
+  function exitDraw(apply) {
+    if (apply && draft) { opts.region = draft; opts.area = 'region'; } else if (!opts.region) opts.area = 'uk';
+    cancelStroke();
+    drawLayer.clearLayers();
+    dots = []; draft = null; draftPoly = null;
+    map.dragging.enable();
+    map.doubleClickZoom.enable();
+    map.boxZoom.enable();
+    document.body.classList.remove('drawing', 'moving');
+    $('drawBar').hidden = true;
+    $('drawActions').hidden = true;
+    showStart();
   }
 
   // ---------- game flow ----------
   function newSeed() { return Math.random().toString(36).slice(2, 8); }
 
-  function startGame(seed, mode, photos, daily) {
-    game = { seed, mode, photos, daily, rounds: pickRounds(seed, mode, photos), i: 0, total: 0 };
+  function startGame(seed, mode, photos, daily, region) {
+    region = daily ? null : region || null;
+    game = { seed, mode, photos, daily, region, locScale: regionScale(region), rounds: pickRounds(seed, mode, photos, region), i: 0, total: 0 };
     if (game.rounds.length < ROUNDS) { toast('Not enough pubs for that mode — try another'); return; }
     $('startOverlay').hidden = true;
     $('finalOverlay').hidden = true;
@@ -213,7 +435,9 @@
     document.body.classList.toggle('no-photos', !photos);
     const params = new URLSearchParams({ seed, pint: mode });
     if (!photos) params.set('photos', '0');
+    if (region) params.set('area', region.code);
     history.replaceState(null, '', '?' + params.toString());
+    showRegionOutline(region);
     startRound();
   }
 
@@ -244,7 +468,7 @@
     btn.textContent = 'Drop a pin on the map first';
     $('mapTip').classList.remove('gone');
     $('card').scrollTop = 0;
-    requestAnimationFrame(() => fitUK(game.i > 0));
+    requestAnimationFrame(() => fitArea(game.i > 0));
     preload(game.rounds[game.i + 1]);
   }
 
@@ -264,8 +488,8 @@
     if (!rd.guess) return;
     rd.guessPrice = Math.round(parseFloat($('priceRange').value) * 100) / 100;
     rd.km = haversineKm(rd.guess, rd.pub);
-    rd.locPts = locPoints(rd.km);
-    if (rd.hint) rd.locPts = Math.round(rd.locPts / 2);
+    rd.locRaw = locPoints(rd.km, game.locScale);
+    rd.locPts = rd.hint ? Math.round(rd.locRaw / 2) : rd.locRaw;
     rd.off = Math.abs(rd.guessPrice - rd.price);
     rd.pricePts = pricePoints(rd.off);
     rd.pts = rd.locPts + rd.pricePts;
@@ -321,12 +545,13 @@
   }
 
   function quip(rd) {
-    let a;
-    if (rd.km < 1) a = 'Are you the landlord?';
-    else if (rd.km < 10) a = 'Practically propping up the bar.';
-    else if (rd.km < 50) a = 'Close enough to stagger home.';
-    else if (rd.km < 150) a = 'Right neck of the woods.';
-    else if (rd.km < 350) a = "Wrong pub, mate.";
+    let a; // judged on points, so it works for small locked regions too
+    const lp = rd.locRaw;
+    if (lp >= 990) a = 'Are you the landlord?';
+    else if (lp >= 900) a = 'Practically propping up the bar.';
+    else if (lp >= 700) a = 'Close enough to stagger home.';
+    else if (lp >= 450) a = 'Right neck of the woods.';
+    else if (lp >= 150) a = 'Wrong pub, mate.';
     else a = 'Lost on the pub crawl…';
     const d = rd.guessPrice - rd.price;
     let b;
@@ -363,7 +588,7 @@
     const pr = rs.reduce((s, r) => s + r.pricePts, 0);
     $('finalScore').textContent = fmt(game.total);
     $('finalTitle').textContent = title(game.total);
-    $('finalSplit').textContent = '📍 Location ' + fmt(loc) + ' · 🍺 Price ' + fmt(pr) + ' · ' + MODES[game.mode].label + (game.photos ? '' : ' · no photos');
+    $('finalSplit').textContent = '📍 Location ' + fmt(loc) + ' · 🍺 Price ' + fmt(pr) + ' · ' + MODES[game.mode].label + (game.photos ? '' : ' · no photos') + (game.region ? ' · 🔒 your area' : '');
     $('roundsBody').innerHTML = rs.map((r, i) =>
       '<tr><td>' + (i + 1) + '</td><td>' + esc(r.pub.name) + '<div class="town">' + esc(r.pub.town) + '</div></td>' +
       '<td class="num">' + distText(r.km).replace(/ \(.*\)/, '') + (r.hint ? '*' : '') + '<div class="town">' + fmt(r.locPts) + ' pts</div></td>' +
@@ -371,11 +596,14 @@
       '<td>' + fmt(r.pts) + '</td></tr>').join('');
 
     // records
-    const k = bestKey(game.mode, game.photos);
-    const prev = store(k) || 0;
     let bestMsg = '';
-    if (game.total > prev) { store(k, game.total); bestMsg = prev ? 'New personal best! (was ' + fmt(prev) + ')' : 'First game in this mode logged.'; }
-    else bestMsg = 'Your best in this mode: ' + fmt(prev);
+    if (game.region) bestMsg = 'Locked-region games don’t count towards your whole-UK personal bests.';
+    else {
+      const k = bestKey(game.mode, game.photos);
+      const prev = store(k) || 0;
+      if (game.total > prev) { store(k, game.total); bestMsg = prev ? 'New personal best! (was ' + fmt(prev) + ')' : 'First game in this mode logged.'; }
+      else bestMsg = 'Your best in this mode: ' + fmt(prev);
+    }
     if (game.daily && !store('daily.' + game.seed.replace('daily-', ''))) store('daily.' + game.seed.replace('daily-', ''), { score: game.total });
     if (challenge && challenge.seed === game.seed && challenge.score) {
       bestMsg = (game.total > challenge.score ? '🏆 You beat your mate (' + fmt(challenge.score) + ')! ' :
@@ -394,6 +622,7 @@
       finalMap._pp = L.layerGroup().addTo(finalMap);
     }
     finalMap._pp.clearLayers();
+    if (game.region) L.polygon(game.region.pts, outlineStyle).addTo(finalMap._pp);
     const pts = [];
     rs.forEach((r, i) => {
       const a = L.latLng(r.pub.lat, r.pub.lng);
@@ -413,11 +642,12 @@
     u.searchParams.set('seed', game.seed);
     u.searchParams.set('pint', game.mode);
     if (!game.photos) u.searchParams.set('photos', '0');
+    if (game.region) u.searchParams.set('area', game.region.code);
     if (withScore) u.searchParams.set('s', String(game.total));
     return u.toString();
   }
   function shareText() {
-    const head = 'Pint Point 🍺 ' + (game.daily ? 'Daily crawl #' + dailyNumber(game.seed.replace('daily-', '')) : MODES[game.mode].label) +
+    const head = 'Pint Point 🍺 ' + (game.daily ? 'Daily crawl #' + dailyNumber(game.seed.replace('daily-', '')) : MODES[game.mode].label + (game.region ? ' · 🔒 locked area' : '')) +
       ' — ' + fmt(game.total) + '/20,000';
     return head + '\n📍' + game.rounds.map((r) => band(r.locPts)).join('') +
       '\n🍺' + game.rounds.map((r) => band(r.pricePts)).join('') + '\n' + title(game.total);
@@ -510,10 +740,23 @@
     $('lbNext').addEventListener('click', () => showPhoto(gal.i + 1));
 
     $('startBtn').addEventListener('click', () => {
-      const s = challenge && challenge.mode === opts.mode && challenge.photos === opts.photos ? challenge.seed : newSeed();
-      startGame(s, opts.mode, opts.photos, s.startsWith('daily-'));
+      const region = opts.area === 'region' ? opts.region : null;
+      const same = challenge && challenge.mode === opts.mode && challenge.photos === opts.photos &&
+        challenge.area === (region ? region.code : '');
+      const s = same ? challenge.seed : newSeed();
+      startGame(s, opts.mode, opts.photos, s.startsWith('daily-'), region);
     });
-    $('dailyBtn').addEventListener('click', () => startGame('daily-' + ukDate(), 'mixed', true, true));
+    $('dailyBtn').addEventListener('click', () => startGame('daily-' + ukDate(), 'mixed', true, true, null));
+    for (const c of $('areaChips').children) {
+      c.addEventListener('click', () => {
+        if (c.dataset.area === 'region') enterDraw();
+        else { opts.area = 'uk'; showStart(); }
+      });
+    }
+    $('drawToggle').addEventListener('click', () => setDrawOn(!drawOn));
+    $('drawClear').addEventListener('click', () => setDraft(null));
+    $('drawCancel').addEventListener('click', () => exitDraw(false));
+    $('drawDone').addEventListener('click', () => exitDraw(true));
     $('againBtn').addEventListener('click', () => {
       challenge = null;
       $('challengeNote').hidden = true;
@@ -532,6 +775,7 @@
         else if (e.key === 'ArrowRight') showPhoto(gal.i + 1);
         return;
       }
+      if (phase === 'draw') { if (e.key === 'Escape') exitDraw(false); return; }
       if (e.key !== 'Enter' || e.target.closest('button, a, input, summary')) return;
       if (phase === 'guess') lockIn(); else if (phase === 'reveal') next();
     });
@@ -544,19 +788,29 @@
     const mode = MODES[q.get('pint')] ? q.get('pint') : 'mixed';
     const photos = q.get('photos') !== '0';
     const score = parseInt(q.get('s') || '', 10);
-    challenge = { seed, mode, photos, score: Number.isFinite(score) ? score : null };
+    let region = null;
+    if (q.get('area') && !seed.startsWith('daily-')) {
+      try {
+        const pts = decodePoly(q.get('area'));
+        if (pts.length >= 3 && pts.length <= 200 && pts.every(([a, b]) => a > 49 && a < 61.5 && b > -9 && b < 2.5)) region = makeRegion(pts);
+      } catch (e) { region = null; }
+    }
+    challenge = { seed, mode, photos, score: Number.isFinite(score) ? score : null, area: region ? region.code : '' };
     opts.mode = mode; opts.photos = photos;
+    if (region) { opts.region = region; opts.area = 'region'; }
+    const where = region ? ', in their 🔒 locked area' : '';
     const note = $('challengeNote');
     note.textContent = seed.startsWith('daily-')
       ? '📅 Daily crawl for ' + seed.replace('daily-', '') + (challenge.score ? ' — your mate scored ' + fmt(challenge.score) + '. Beat that!' : '')
-      : challenge.score ? '🍻 A mate scored ' + fmt(challenge.score) + ' on this crawl (' + MODES[mode].label + '). Beat that!'
-        : '🍻 Shared crawl: same 10 pubs as your mate (' + MODES[mode].label + ').';
+      : challenge.score ? '🍻 A mate scored ' + fmt(challenge.score) + ' on this crawl (' + MODES[mode].label + where + '). Beat that!'
+        : '🍻 Shared crawl: same 10 pubs as your mate (' + MODES[mode].label + where + ').';
     note.hidden = false;
     $('startBtn').dataset.label = 'Take the challenge';
   }
 
   async function init() {
     initMap();
+    initDrawing();
     readChallenge();
     buildStart();
     wire();
@@ -585,9 +839,6 @@
     $('credit').innerHTML = 'Every pub is one of the ' + fmt(DATA.pubs.length) + ' UK Wetherspoons, and every price is the real one from the ' +
       'Wetherspoon ordering app, checked ' + esc(when) + '. Photos &copy; J D Wetherspoon. Map &copy; OpenStreetMap contributors. ' +
       'A fan-made game, not affiliated with J D Wetherspoon.';
-    const sb = $('startBtn');
-    sb.disabled = false;
-    sb.textContent = sb.dataset.label || 'New game';
     $('dailyBtn').disabled = false;
     $('dailyBtn').textContent = "Today's crawl #" + dailyNumber(ukDate());
     showStart();

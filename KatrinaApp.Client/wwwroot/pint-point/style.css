@@ -198,6 +198,35 @@ button { font: inherit; cursor: pointer; }
 }
 .dist-label::before { display: none; }
 
+/* ---------- region drawing ---------- */
+.drawing .game { grid-template-columns: 1fr; grid-template-rows: 1fr; grid-template-areas: "map"; }
+.drawing .card, .drawing .controls, .drawing .map-tip { display: none; }
+.drawing #map { cursor: crosshair; touch-action: none; }
+.drawing.moving #map { cursor: grab; }
+.draw-bar {
+  position: absolute; z-index: 600; top: 10px; left: 56px; right: 12px; margin: 0 auto; max-width: 560px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  background: rgba(255, 250, 240, .96); border: 2px solid var(--green); border-radius: 14px;
+  padding: 8px 10px 8px 14px; box-shadow: var(--shadow);
+}
+.draw-help { font-weight: 700; color: var(--green); font-size: .95rem; flex: 1 1 200px; }
+.draw-help .warn { color: var(--red); }
+.draw-tools { display: flex; gap: 6px; }
+.tool-btn {
+  border: 2px solid var(--green); background: var(--paper); color: var(--green);
+  border-radius: 999px; padding: 5px 12px; font-weight: 700; font-size: .85rem; white-space: nowrap;
+}
+.tool-btn[aria-pressed=true] { background: var(--green); color: var(--brass-2); }
+.draw-actions {
+  position: absolute; z-index: 600; left: 0; right: 0; bottom: 0;
+  padding: 12px 12px max(14px, env(safe-area-inset-bottom));
+  display: flex; justify-content: center; gap: 10px;
+  background: linear-gradient(to top, rgba(247, 241, 227, .95), rgba(247, 241, 227, 0));
+}
+.draw-actions .btn { min-width: 130px; }
+.drawing .leaflet-bottom.leaflet-right { bottom: 70px; }
+.area-link { background: none; border: 0; padding: 0; color: var(--green-3); text-decoration: underline; font-weight: 600; font-size: inherit; }
+
 /* ---------- controls ---------- */
 .price-q { display: block; font-size: .98rem; margin-bottom: 6px; }
 .price-q strong { color: var(--green); }
@@ -366,3 +395,4 @@ input[type=range] {
   .card { grid-template-columns: 40% 1fr; }
   .gallery { height: calc((100vw - 30px) * .40 * .75); }
 }
+.opt-help .warn { color: var(--red); font-weight: 600; }

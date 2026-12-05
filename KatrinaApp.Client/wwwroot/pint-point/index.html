@@ -58,6 +58,17 @@
     <div class="map-wrap">
       <div id="map" aria-label="Map of the UK. Click or tap to drop your pin."></div>
       <div class="map-tip" id="mapTip">Tap the map to drop your pin</div>
+      <div class="draw-bar" id="drawBar" hidden>
+        <div class="draw-help" id="drawHelp">Draw a loop around the area you want to play</div>
+        <div class="draw-tools">
+          <button class="tool-btn" id="drawToggle" type="button">&#9995; Move map</button>
+          <button class="tool-btn" id="drawClear" type="button">Clear</button>
+        </div>
+      </div>
+      <div class="draw-actions" id="drawActions" hidden>
+        <button class="btn btn-secondary" id="drawCancel" type="button">Cancel</button>
+        <button class="btn btn-primary" id="drawDone" type="button" disabled>Use this area</button>
+      </div>
     </div>
 
     <section class="controls" id="controls">
@@ -103,6 +114,15 @@
         <p class="opt-help" id="modeHelp"></p>
       </fieldset>
 
+      <fieldset class="opt">
+        <legend>Where are the pubs?</legend>
+        <div class="chips" id="areaChips" role="radiogroup">
+          <button class="chip" type="button" role="radio" data-area="uk" aria-checked="true">Whole UK</button>
+          <button class="chip" type="button" role="radio" data-area="region" aria-checked="false">&#128274; Lock region</button>
+        </div>
+        <p class="opt-help" id="areaHelp"></p>
+      </fieldset>
+
       <label class="toggle">
         <input type="checkbox" id="photosToggle" checked>
         <span>Show photos of the pub <span class="muted">(untick for hard mode: name only)</span></span>
@@ -119,6 +139,7 @@
         <ul>
           <li><strong>Location:</strong> up to 1,000 points, falling off with distance (about 570 at 100&nbsp;km, 330 at 200&nbsp;km).</li>
           <li><strong>Price:</strong> up to 1,000 points, falling off with how far your guess is from the real price (about 850 if you're 10p out, 435 at 50p, 190 at £1).</li>
+          <li><strong>Locked region:</strong> location points scale to the size of the area you draw, so a small patch is just as tough as the whole UK.</li>
           <li>Ten rounds, 20,000 points max. Taking a hint halves that round's location points.</li>
         </ul>
       </details>
