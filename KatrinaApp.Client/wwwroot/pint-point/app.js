@@ -510,6 +510,7 @@
       requestAnimationFrame(() => { map.invalidateSize(); map.setView([rd.pub.lat, rd.pub.lng], 12, { animate: false }); });
     } else requestAnimationFrame(() => fitArea(game.i > 0));
     preload(game.rounds[game.i + 1]);
+    maybeShowAd();
   }
 
   function takeHint() {
@@ -600,6 +601,28 @@
     if (rd.km < 2) map.setView(actual, 14, { animate: true });
     else map.fitBounds(L.latLngBounds([rd.guess, actual]), { paddingTopLeft: [pad, pad + 40 + extra], paddingBottomRight: [pad, pad + extra], maxZoom: 13, animate: true });
   }
+
+  // ---------- the "sponsor" ----------
+  // A spoof ad that drops across the map once per visit. No close button until it's clicked.
+  // (Tests set window.PINTPOINT_NO_AD to keep it out of the way.)
+  let adShown = false;
+  function maybeShowAd() {
+    if (adShown || window.PINTPOINT_NO_AD) return;
+    adShown = true;
+    setTimeout(() => {
+      if (phase !== 'guess' && phase !== 'reveal') { adShown = false; return; } // try again next round
+      $('adBody').hidden = false;
+      $('adClaim').hidden = true;
+      $('spoofAd').hidden = false;
+    }, 900);
+  }
+  function claimAd() {
+    $('adBody').hidden = true;
+    $('adClaim').hidden = false;
+    $('adClose').focus({ preventScroll: true });
+  }
+  const adOpen = () => !$('spoofAd').hidden;
+  const closeAd = () => { $('spoofAd').hidden = true; };
 
   // ---------- full-screen map ----------
   let fs = false;
@@ -882,6 +905,8 @@
         else { opts.area = 'uk'; showStart(); }
       });
     }
+    $('adBody').addEventListener('click', claimAd);
+    $('adClose').addEventListener('click', closeAd);
     $('fsBtn').innerHTML = FS_OPEN;
     $('fsBtn').addEventListener('click', () => setFullscreen(!fs));
     $('fsDone').addEventListener('click', () => setFullscreen(false));
@@ -911,6 +936,7 @@
         else if (e.key === 'ArrowRight') showPhoto(gal.i + 1);
         return;
       }
+      if (adOpen() && e.key === 'Escape' && !$('adClaim').hidden) { closeAd(); return; }
       if (fs && (e.key === 'Escape' || (e.key === 'Enter' && !e.target.closest('button, a, input, summary')))) { setFullscreen(false); return; }
       if (phase === 'draw') { if (e.key === 'Escape') exitDraw(false); return; }
       if (e.key !== 'Enter' || e.target.closest('button, a, input, summary')) return;
