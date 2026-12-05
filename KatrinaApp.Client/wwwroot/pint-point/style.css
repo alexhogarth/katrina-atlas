@@ -260,6 +260,10 @@ button { font: inherit; cursor: pointer; }
 .fs .leaflet-bottom.leaflet-right { bottom: var(--fsb, 76px); }
 .drawing .draw-bar { right: 60px; }
 
+/* ---------- price-only game ---------- */
+.price-only .map-tip, .price-only .hint-row { display: none; }
+.rounds.price-only th:nth-child(3), .rounds.price-only td:nth-child(3) { display: none; }
+
 /* ---------- controls ---------- */
 .price-q { display: block; font-size: .98rem; margin-bottom: 6px; }
 .price-q strong { color: var(--green); }
@@ -377,6 +381,7 @@ input[type=range] {
 }
 
 .leaflet-container { font-family: var(--sans); }
+.leaflet-container img.leaflet-tile { mix-blend-mode: normal; }
 
 /* ---------- mobile ---------- */
 @media (max-width: 820px) {

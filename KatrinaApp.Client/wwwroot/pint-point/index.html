@@ -90,7 +90,7 @@
         <button class="btn btn-primary btn-block" id="lockBtn" type="button" disabled>Drop a pin on the map first</button>
       </div>
       <div id="revealControls" hidden>
-        <div class="result-row">
+        <div class="result-row" id="resLocRow">
           <span class="result-icon" aria-hidden="true">📍</span>
           <span class="result-text" id="resLoc"></span>
           <span class="result-pts" id="resLocPts"></span>
@@ -113,6 +113,15 @@
       <h1 class="start-title">Pint Point</h1>
       <p class="tagline">Ten real UK pubs &mdash; all Wetherspoons, at today&rsquo;s real prices. Drop a pin where you think each one is, then guess what a pint costs there.</p>
       <p class="challenge-note" id="challengeNote" hidden></p>
+
+      <fieldset class="opt">
+        <legend>What are you guessing?</legend>
+        <div class="chips" id="typeChips" role="radiogroup">
+          <button class="chip" type="button" role="radio" data-type="full" aria-checked="true">&#128205; Location + &#163; price</button>
+          <button class="chip" type="button" role="radio" data-type="price" aria-checked="false">&#163; Price only</button>
+        </div>
+        <p class="opt-help" id="typeHelp"></p>
+      </fieldset>
 
       <fieldset class="opt">
         <legend>Which pint are you pricing?</legend>
@@ -147,6 +156,7 @@
           <li><strong>Price:</strong> up to 1,000 points, falling off with how far your guess is from the real price (about 850 if you're 10p out, 435 at 50p, 190 at £1).</li>
           <li><strong>Locked region:</strong> location points scale to the size of the area you draw, so a small patch is just as tough as the whole UK.</li>
           <li>Ten rounds, 20,000 points max. Taking a hint halves that round's location points.</li>
+          <li><strong>Price only:</strong> you're shown the pub, where it is and its photos; just the price points count (10,000 max).</li>
         </ul>
       </details>
       <p class="credit" id="credit"></p>
@@ -157,7 +167,7 @@
   <div class="overlay" id="finalOverlay" hidden>
     <div class="modal final">
       <p class="final-kicker">Last orders! Your tab:</p>
-      <div class="final-score"><span id="finalScore">0</span><span class="muted"> / 20,000</span></div>
+      <div class="final-score"><span id="finalScore">0</span><span class="muted" id="finalMax"> / 20,000</span></div>
       <div class="final-title" id="finalTitle"></div>
       <div class="final-split" id="finalSplit"></div>
       <div id="finalMap" class="final-map"></div>
