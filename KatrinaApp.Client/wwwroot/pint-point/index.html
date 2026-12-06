@@ -2,217 +2,25 @@
 <html lang="en-GB">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Pint Point — find the pub, price the pint</title>
-  <meta name="description" content="A UK pub geography game: 10 real pubs, drop a pin where you think each one is, then guess what a pint costs there. Real prices from the pubs' own ordering app.">
-  <meta name="theme-color" content="#173d2e">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pint Point has moved</title>
+  <link rel="canonical" href="https://alexhogarth.github.io/pint-point/">
+  <meta name="robots" content="noindex">
   <meta property="og:title" content="Pint Point — find the pub, price the pint">
-  <meta property="og:description" content="10 real UK pubs. Pin them on the map and guess the price of a pint.">
-  <meta property="og:type" content="website">
-  <meta property="og:url" content="https://alexhogarth.github.io/katrina-atlas/pint-point/">
-  <meta property="og:image" content="https://alexhogarth.github.io/katrina-atlas/pint-point/og.png">
-  <meta property="og:image:width" content="1200">
-  <meta property="og:image:height" content="630">
-  <meta name="twitter:card" content="summary_large_image">
-  <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-  <link rel="stylesheet" href="style.css">
+  <meta property="og:url" content="https://alexhogarth.github.io/pint-point/">
+  <meta property="og:image" content="https://alexhogarth.github.io/pint-point/og.png">
+  <script>
+    // Pint Point now lives in its own repo. Keep ?seed=…&area=…&s=… (challenge links) and any #hash.
+    location.replace('https://alexhogarth.github.io/pint-point/' + location.search + location.hash);
+  </script>
+  <meta http-equiv="refresh" content="1; url=https://alexhogarth.github.io/pint-point/">
+  <style>
+    body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; text-align: center;
+           background: #173d2e; color: #f7f1e3; font: 1.1rem system-ui, sans-serif; padding: 20px; }
+    a { color: #f0c75e; }
+  </style>
 </head>
 <body>
-  <header class="topbar">
-    <a class="brand" href="./" aria-label="Pint Point home"><span class="brand-glass" aria-hidden="true">🍺</span><span>Pint&nbsp;Point</span></a>
-    <div class="hud" id="hud" hidden>
-      <div class="hud-item"><span class="hud-label">Round</span><span class="hud-value" id="hudRound">1/10</span></div>
-      <div class="hud-item"><span class="hud-label">Score</span><span class="hud-value" id="hudScore">0</span></div>
-    </div>
-  </header>
-
-  <main class="game" id="game">
-    <section class="card" id="card" aria-live="polite">
-      <div class="round-pun" id="roundPun"></div>
-      <div class="gallery" id="gallery">
-        <img id="photo" alt="" referrerpolicy="no-referrer" decoding="async">
-        <div class="photo-fallback" id="photoFallback" hidden>No photo of this one &mdash; pure instinct, then.</div>
-        <button class="gal-btn gal-prev" id="galPrev" type="button" aria-label="Previous photo">&#8249;</button>
-        <button class="gal-btn gal-next" id="galNext" type="button" aria-label="Next photo">&#8250;</button>
-        <button class="gal-zoom" id="galZoom" type="button" aria-label="Enlarge photo">&#x2922;</button>
-        <div class="gal-dots" id="galDots"></div>
-      </div>
-      <div class="card-info">
-      <div class="sign">
-        <h1 class="pub-name" id="pubName">&nbsp;</h1>
-        <div class="pub-sub" id="pubSub"></div>
-      </div>
-      <div class="hint-row" id="hintRow">
-        <button class="link-btn" id="hintBtn" type="button">Need a hint? Reveal the area <span class="muted">(halves location points)</span></button>
-        <div class="hint-text" id="hintText" hidden></div>
-      </div>
-      </div>
-      <div class="reveal-extra" id="revealExtra" hidden>
-        <h2>Also on the bar here</h2>
-        <ul class="tap-list" id="tapList"></ul>
-        <a class="small-link" id="osmLink" target="_blank" rel="noopener">Open in OpenStreetMap &#8599;</a>
-      </div>
-    </section>
-
-    <div class="map-wrap">
-      <div id="map" aria-label="Map of the UK. Click or tap to drop your pin."></div>
-      <div class="map-tip" id="mapTip">Tap the map to drop your pin</div>
-      <button class="map-fs" id="fsBtn" type="button" aria-label="Full-screen map" title="Full-screen map"></button>
-      <div class="spoof-ad" id="spoofAd" hidden role="dialog" aria-label="Advertisement">
-        <button class="ad-panel ad-body" id="adBody" type="button">
-          <span class="ad-tag">Sponsored</span>
-          <span class="ad-head">ERECTILE DYSFUNCTION?</span>
-          <span class="ad-sub">Brewer&rsquo;s droop after one too many? &#127866;&#128201;</span>
-          <span class="ad-product">&#128138; <b>HOP-UP&trade;</b> &mdash; the pint-strength ED medicine, pub tested</span>
-          <span class="ad-cta">&#128073; CLICK FOR YOUR FREE SAMPLE &#128072;</span>
-          <span class="ad-small">Doctors hate this one weird trick. Not a real medicine.</span>
-        </button>
-        <div class="ad-panel ad-claim" id="adClaim" hidden>
-          <span class="ad-tag">To claim your free sample</span>
-          <span class="ad-head">Give Alex 10 quid in person.</span>
-          <span class="ad-small">Cash only. No refunds. Definitely no sample.</span>
-          <button class="ad-close" id="adClose" type="button">&#10005; Close</button>
-        </div>
-      </div>
-      <div class="fs-top" id="fsTop" hidden></div>
-      <div class="fs-bottom" id="fsBottom" hidden>
-        <span class="fs-status" id="fsStatus">Tap the map to drop your pin</span>
-        <button class="btn btn-primary" id="fsDone" type="button">&#10003; Done</button>
-      </div>
-      <div class="draw-bar" id="drawBar" hidden>
-        <div class="draw-help" id="drawHelp">Draw a loop around the area you want to play</div>
-        <div class="draw-tools">
-          <button class="tool-btn" id="drawToggle" type="button">&#9995; Move map</button>
-          <button class="tool-btn" id="drawClear" type="button">Clear</button>
-        </div>
-      </div>
-      <div class="draw-actions" id="drawActions" hidden>
-        <button class="btn btn-secondary" id="drawCancel" type="button">Cancel</button>
-        <button class="btn btn-primary" id="drawDone" type="button" disabled>Use this area</button>
-      </div>
-    </div>
-
-    <section class="controls" id="controls">
-      <div id="guessControls">
-        <label class="price-q" for="priceRange">What does a pint of <strong id="beerName">Guinness</strong> cost here?</label>
-        <div class="price-row">
-          <button class="nudge" id="priceDown" type="button" aria-label="1p less">&minus;</button>
-          <output class="price-out" id="priceOut" for="priceRange">£4.50</output>
-          <button class="nudge" id="priceUp" type="button" aria-label="1p more">+</button>
-        </div>
-        <input type="range" id="priceRange" min="1.5" max="8.5" step="0.01" value="4.5">
-        <div class="range-ends"><span id="rangeMin">£1.50</span><span id="rangeMax">£8.50</span></div>
-        <button class="btn btn-primary btn-block" id="lockBtn" type="button" disabled>Drop a pin on the map first</button>
-      </div>
-      <div id="revealControls" hidden>
-        <div class="result-row" id="resLocRow">
-          <span class="result-icon" aria-hidden="true">📍</span>
-          <span class="result-text" id="resLoc"></span>
-          <span class="result-pts" id="resLocPts"></span>
-        </div>
-        <div class="result-row">
-          <span class="result-icon" aria-hidden="true">🍺</span>
-          <span class="result-text" id="resPrice"></span>
-          <span class="result-pts" id="resPricePts"></span>
-        </div>
-        <p class="quip" id="quip"></p>
-        <button class="btn btn-primary btn-block" id="nextBtn" type="button">Next pub &rarr;</button>
-      </div>
-    </section>
-  </main>
-
-  <!-- Start screen -->
-  <div class="overlay" id="startOverlay">
-    <div class="modal start">
-      <div class="start-glass" aria-hidden="true">🍺</div>
-      <h1 class="start-title">Pint Point</h1>
-      <p class="tagline">Ten real UK pubs &mdash; all Wetherspoons, at today&rsquo;s real prices. Drop a pin where you think each one is, then guess what a pint costs there.</p>
-      <p class="challenge-note" id="challengeNote" hidden></p>
-
-      <fieldset class="opt">
-        <legend>What are you guessing?</legend>
-        <div class="chips" id="typeChips" role="radiogroup">
-          <button class="chip" type="button" role="radio" data-type="full" aria-checked="true">&#128205; Location + &#163; price</button>
-          <button class="chip" type="button" role="radio" data-type="price" aria-checked="false">&#163; Price only</button>
-        </div>
-        <p class="opt-help" id="typeHelp"></p>
-      </fieldset>
-
-      <fieldset class="opt">
-        <legend>Which pint are you pricing?</legend>
-        <div class="chips" id="modeChips" role="radiogroup"></div>
-        <p class="opt-help" id="modeHelp"></p>
-      </fieldset>
-
-      <fieldset class="opt">
-        <legend>Where are the pubs?</legend>
-        <div class="chips" id="areaChips" role="radiogroup">
-          <button class="chip" type="button" role="radio" data-area="uk" aria-checked="true">Whole UK</button>
-          <button class="chip" type="button" role="radio" data-area="region" aria-checked="false">&#128274; Lock region</button>
-        </div>
-        <p class="opt-help" id="areaHelp"></p>
-      </fieldset>
-
-      <label class="toggle">
-        <input type="checkbox" id="photosToggle" checked>
-        <span>Show photos of the pub <span class="muted">(untick for hard mode: name only)</span></span>
-      </label>
-
-      <div class="start-buttons">
-        <button class="btn btn-primary" id="startBtn" type="button" disabled>Loading pubs&hellip;</button>
-        <button class="btn btn-secondary" id="dailyBtn" type="button" disabled>Today's crawl</button>
-      </div>
-      <p class="best" id="bestLine"></p>
-
-      <details class="how">
-        <summary>How scoring works</summary>
-        <ul>
-          <li><strong>Location:</strong> up to 1,000 points, falling off with distance (about 570 at 100&nbsp;km, 330 at 200&nbsp;km).</li>
-          <li><strong>Price:</strong> up to 1,000 points, falling off with how far your guess is from the real price (about 850 if you're 10p out, 435 at 50p, 190 at £1).</li>
-          <li><strong>Locked region:</strong> location points scale to the size of the area you draw, so a small patch is just as tough as the whole UK.</li>
-          <li>Ten rounds, 20,000 points max. Taking a hint halves that round's location points.</li>
-          <li><strong>Price only:</strong> you're shown the pub, where it is and its photos; just the price points count (10,000 max).</li>
-        </ul>
-      </details>
-      <p class="credit" id="credit"></p>
-    </div>
-  </div>
-
-  <!-- Final screen -->
-  <div class="overlay" id="finalOverlay" hidden>
-    <div class="modal final">
-      <p class="final-kicker">Last orders! Your tab:</p>
-      <div class="final-score"><span id="finalScore">0</span><span class="muted" id="finalMax"> / 20,000</span></div>
-      <div class="final-title" id="finalTitle"></div>
-      <div class="final-split" id="finalSplit"></div>
-      <div id="finalMap" class="final-map"></div>
-      <div class="table-wrap">
-        <table class="rounds">
-          <thead><tr><th>#</th><th>Pub</th><th>Off by</th><th>Pint</th><th>Pts</th></tr></thead>
-          <tbody id="roundsBody"></tbody>
-        </table>
-      </div>
-      <div class="final-buttons">
-        <button class="btn btn-primary" id="againBtn" type="button">Another round?</button>
-        <button class="btn btn-secondary" id="shareBtn" type="button">Share score</button>
-        <button class="btn btn-secondary" id="challengeBtn" type="button">Challenge a mate</button>
-      </div>
-      <p class="best" id="finalBest"></p>
-    </div>
-  </div>
-
-  <!-- Photo lightbox -->
-  <div class="lightbox" id="lightbox" hidden>
-    <img id="lightboxImg" alt="" referrerpolicy="no-referrer">
-    <button class="lb-btn lb-close" id="lbClose" type="button" aria-label="Close">&times;</button>
-    <button class="lb-btn lb-prev" id="lbPrev" type="button" aria-label="Previous photo">&#8249;</button>
-    <button class="lb-btn lb-next" id="lbNext" type="button" aria-label="Next photo">&#8250;</button>
-  </div>
-
-  <div class="toast" id="toast" role="status" hidden></div>
-
-  <script src="vendor/leaflet/leaflet.js"></script>
-  <script src="app.js"></script>
+  <p>🍺 Pint Point has moved to <a href="https://alexhogarth.github.io/pint-point/">alexhogarth.github.io/pint-point</a></p>
 </body>
 </html>
